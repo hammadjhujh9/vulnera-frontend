@@ -16,6 +16,7 @@ import {
   ScrollText,
   User,
   LogOut,
+  ScanSearch,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/hooks/use-toast';
@@ -25,6 +26,7 @@ import { GitHubService } from '@/lib/github-service';
 const sidebarItems = [
   { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
   { name: 'Projects', href: '/projects', icon: Github },
+  { name: 'Scans', href: '/scans', icon: ScanSearch },
   { name: 'Reports', href: '/reports', icon: FileText },
   { name: 'Logs', href: '/logs', icon: ScrollText },
   { name: 'Profile', href: '/profile', icon: User },

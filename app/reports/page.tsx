@@ -1,5 +1,6 @@
 "use client";
 
+import { useState, useEffect, useCallback } from "react";
 import {
   Table,
   TableBody,
@@ -17,52 +18,208 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { AlertCircle, AlertTriangle, Info } from "lucide-react";
+import { AlertCircle, AlertTriangle, Info, Download, RefreshCw } from "lucide-react";
+import { GitHubService, Vulnerability } from "@/lib/github-service";
+import { useAuth } from "@/contexts/AuthContext";
+import { useToast } from "@/hooks/use-toast";
 
-const vulnerabilities = [
-  {
-    id: "VUL-001",
-    type: "SQL Injection",
-    severity: "Critical",
-    project: "E-commerce API",
-    file: "src/api/users.ts",
-    line: 156,
-    status: "Open",
-    discovered: "2024-03-20",
-  },
-  {
-    id: "VUL-002",
-    type: "XSS",
-    severity: "High",
-    project: "Auth Service",
-    file: "src/components/Form.tsx",
-    line: 89,
-    status: "In Progress",
-    discovered: "2024-03-19",
-  },
-  {
-    id: "VUL-003",
-    type: "Weak Encryption",
-    severity: "Medium",
-    project: "Payment Gateway",
-    file: "src/utils/crypto.ts",
-    line: 45,
-    status: "Resolved",
-    discovered: "2024-03-18",
-  },
-];
+interface ExtendedVulnerability extends Vulnerability {
+  vulnerability_id: string;
+  project_name: string;
+}
 
 export default function ReportsPage() {
+  const [vulnerabilities, setVulnerabilities] = useState<ExtendedVulnerability[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [severityFilter, setSeverityFilter] = useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [totalCount, setTotalCount] = useState(0);
+
+  const { user } = useAuth();
+  const { toast } = useToast();
+  const githubService = user ? new GitHubService() : null;
+
+  const loadVulnerabilities = useCallback(async () => {
+    if (!githubService) return;
+
+    try {
+      setLoading(true);
+      const params: any = {
+        page,
+        page_size: 50,
+        ordering: '-created_at',
+      };
+
+      if (severityFilter !== "all") {
+        params.severity = severityFilter;
+      }
+
+      if (statusFilter !== "all") {
+        params.status = statusFilter;
+      }
+
+      if (searchQuery) {
+        params.search = searchQuery;
+      }
+
+      const data = await githubService.getAllVulnerabilities(params);
+      
+      setVulnerabilities(data.results);
+      setHasMore(!!data.next);
+      setTotalCount(data.count);
+    } catch (error: any) {
+      console.error('Failed to load vulnerabilities:', error);
+      toast({
+        title: "Failed to Load Vulnerabilities",
+        description: error.message || "Could not fetch vulnerabilities",
+        variant: "destructive",
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, [githubService, page, severityFilter, statusFilter, searchQuery, toast]);
+
+  useEffect(() => {
+    if (user && githubService) {
+      loadVulnerabilities();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, githubService, page, severityFilter, statusFilter, searchQuery]);
+
+  const handleSearch = () => {
+    setPage(1);
+    loadVulnerabilities();
+  };
+
+  const handleExport = async () => {
+    if (!githubService) return;
+
+    try {
+      const params: any = {
+        format: "pdf",
+      };
+
+      if (severityFilter !== "all") {
+        params.severity = severityFilter;
+      }
+
+      if (statusFilter !== "all") {
+        params.status = statusFilter;
+      }
+
+      if (searchQuery) {
+        params.search = searchQuery;
+      }
+
+      const blob = await githubService.exportVulnerabilities(params);
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `vulnerability-report-${new Date().toISOString().split('T')[0]}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+
+      toast({
+        title: "Export Successful",
+        description: "Vulnerability report has been exported successfully",
+      });
+    } catch (error: any) {
+      toast({
+        title: "Export Failed",
+        description: error.message || "Could not export report",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const getSeverityIcon = (severity: string) => {
+    switch (severity) {
+      case "critical":
+        return <AlertCircle className="h-4 w-4 text-destructive" />;
+      case "high":
+        return <AlertTriangle className="h-4 w-4 text-orange-500" />;
+      case "medium":
+        return <AlertTriangle className="h-4 w-4 text-yellow-500" />;
+      default:
+        return <Info className="h-4 w-4 text-blue-500" />;
+    }
+  };
+
+  const getStatusColor = (status: string) => {
+    switch (status) {
+      case "open":
+        return "bg-red-100 text-red-800";
+      case "in_progress":
+        return "bg-blue-100 text-blue-800";
+      case "resolved":
+        return "bg-green-100 text-green-800";
+      case "false_positive":
+        return "bg-gray-100 text-gray-800";
+      default:
+        return "bg-gray-100 text-gray-800";
+    }
+  };
+
+  const formatDate = (dateString: string) => {
+    return new Date(dateString).toLocaleDateString();
+  };
+
+  if (!user) {
+    return (
+      <div className="container flex items-center justify-center min-h-[400px]">
+        <div className="text-center">
+          <h3 className="text-lg font-semibold mb-2">Authentication Required</h3>
+          <p className="text-muted-foreground">Please log in to view reports.</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="container space-y-8 p-8">
       <div className="flex items-center justify-between">
-        <h1 className="text-3xl font-bold">Vulnerability Reports</h1>
-        <Button>Export Report</Button>
+        <div>
+          <h1 className="text-3xl font-bold">Vulnerability Reports</h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            {totalCount > 0 && `${totalCount} total vulnerabilities`}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={loadVulnerabilities}
+            disabled={loading}
+            className="flex items-center gap-2"
+          >
+            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </Button>
+          <Button onClick={handleExport} disabled={loading}>
+            <Download className="mr-2 h-4 w-4" />
+            Export Report
+          </Button>
+        </div>
       </div>
 
       <div className="flex items-center gap-4">
-        <Input placeholder="Search vulnerabilities..." className="max-w-sm" />
-        <Select defaultValue="all">
+        <Input
+          placeholder="Search vulnerabilities..."
+          className="max-w-sm"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              handleSearch();
+            }
+          }}
+        />
+        <Select value={severityFilter} onValueChange={setSeverityFilter}>
           <SelectTrigger className="w-[180px]">
             <SelectValue placeholder="Severity" />
           </SelectTrigger>
@@ -74,67 +231,85 @@ export default function ReportsPage() {
             <SelectItem value="low">Low</SelectItem>
           </SelectContent>
         </Select>
-        <Select defaultValue="all">
+        <Select value={statusFilter} onValueChange={setStatusFilter}>
           <SelectTrigger className="w-[180px]">
             <SelectValue placeholder="Status" />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All Statuses</SelectItem>
             <SelectItem value="open">Open</SelectItem>
-            <SelectItem value="in-progress">In Progress</SelectItem>
+            <SelectItem value="in_progress">In Progress</SelectItem>
             <SelectItem value="resolved">Resolved</SelectItem>
+            <SelectItem value="false_positive">False Positive</SelectItem>
           </SelectContent>
         </Select>
+        <Button onClick={handleSearch} disabled={loading}>
+          Search
+        </Button>
       </div>
 
       <div className="rounded-md border">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>ID</TableHead>
-              <TableHead>Type</TableHead>
-              <TableHead>Severity</TableHead>
-              <TableHead>Project</TableHead>
-              <TableHead>Location</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Discovered</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {vulnerabilities.map((vuln) => (
-              <TableRow key={vuln.id}>
-                <TableCell className="font-medium">{vuln.id}</TableCell>
-                <TableCell>{vuln.type}</TableCell>
-                <TableCell>
-                  <div className="flex items-center gap-2">
-                    {vuln.severity === "Critical" ? (
-                      <AlertCircle className="h-4 w-4 text-destructive" />
-                    ) : vuln.severity === "High" ? (
-                      <AlertTriangle className="h-4 w-4 text-orange-500" />
-                    ) : (
-                      <Info className="h-4 w-4 text-blue-500" />
-                    )}
-                    {vuln.severity}
-                  </div>
-                </TableCell>
-                <TableCell>{vuln.project}</TableCell>
-                <TableCell>
-                  {vuln.file}:{vuln.line}
-                </TableCell>
-                <TableCell>
-                  <span className={`rounded-full px-2 py-1 text-xs ${
-                    vuln.status === "Open" ? "bg-red-100 text-red-800" :
-                    vuln.status === "In Progress" ? "bg-blue-100 text-blue-800" :
-                    "bg-green-100 text-green-800"
-                  }`}>
-                    {vuln.status}
-                  </span>
-                </TableCell>
-                <TableCell>{vuln.discovered}</TableCell>
+        {loading && vulnerabilities.length === 0 ? (
+          <div className="flex items-center justify-center py-12">
+            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+          </div>
+        ) : vulnerabilities.length === 0 ? (
+          <div className="text-center py-12 text-muted-foreground">
+            No vulnerabilities found
+          </div>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>ID</TableHead>
+                <TableHead>Type</TableHead>
+                <TableHead>Severity</TableHead>
+                <TableHead>Project</TableHead>
+                <TableHead>Location</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Discovered</TableHead>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+            </TableHeader>
+            <TableBody>
+              {vulnerabilities.map((vuln) => (
+                <TableRow key={vuln.id}>
+                  <TableCell className="font-medium">
+                    {vuln.vulnerability_id || `VUL-${vuln.id}`}
+                  </TableCell>
+                  <TableCell>{vuln.vulnerability_type}</TableCell>
+                  <TableCell>
+                    <div className="flex items-center gap-2">
+                      {getSeverityIcon(vuln.severity)}
+                      <span className="capitalize">{vuln.severity}</span>
+                    </div>
+                  </TableCell>
+                  <TableCell>{vuln.project_name || 'N/A'}</TableCell>
+                  <TableCell>
+                    {vuln.file_path}
+                    {vuln.line_number && `:${vuln.line_number}`}
+                  </TableCell>
+                  <TableCell>
+                    <span className={`rounded-full px-2 py-1 text-xs ${getStatusColor(vuln.status)}`}>
+                      {vuln.status.replace('_', ' ')}
+                    </span>
+                  </TableCell>
+                  <TableCell>{formatDate(vuln.created_at)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+        {hasMore && (
+          <div className="p-4 text-center border-t">
+            <Button
+              variant="outline"
+              onClick={() => setPage(page + 1)}
+              disabled={loading}
+            >
+              Load More
+            </Button>
+          </div>
+        )}
       </div>
     </div>
   );

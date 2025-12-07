@@ -274,12 +274,356 @@ export class GitHubService {
     });
   }
 
+  async startSqlInjectionAnalysis(projectId: number): Promise<StartAnalysisResponse> {
+    return this.request('/api/analysis/sql-injection/', {
+      method: 'POST',
+      body: JSON.stringify({
+        project_id: projectId
+      })
+    });
+  }
+
+  async startXssAnalysis(projectId: number): Promise<StartAnalysisResponse> {
+    return this.request('/api/analysis/xss/', {
+      method: 'POST',
+      body: JSON.stringify({
+        project_id: projectId
+      })
+    });
+  }
+
+  async startCsrfAnalysis(projectId: number): Promise<StartAnalysisResponse> {
+    return this.request('/api/analysis/csrf/', {
+      method: 'POST',
+      body: JSON.stringify({
+        project_id: projectId
+      })
+    });
+  }
+
+  async startInsecureDeserializationAnalysis(projectId: number): Promise<StartAnalysisResponse> {
+    return this.request('/api/analysis/insecure-deserialization/', {
+      method: 'POST',
+      body: JSON.stringify({
+        project_id: projectId
+      })
+    });
+  }
+
+  async startSecurityMisconfigurationAnalysis(projectId: number): Promise<StartAnalysisResponse> {
+    return this.request('/api/analysis/security-misconfiguration/', {
+      method: 'POST',
+      body: JSON.stringify({
+        project_id: projectId
+      })
+    });
+  }
+
+  async startSensitiveDataExposureAnalysis(projectId: number): Promise<StartAnalysisResponse> {
+    return this.request('/api/analysis/sensitive-data-exposure/', {
+      method: 'POST',
+      body: JSON.stringify({
+        project_id: projectId
+      })
+    });
+  }
+
+  async startInsufficientLoggingAnalysis(projectId: number): Promise<StartAnalysisResponse> {
+    return this.request('/api/analysis/insufficient-logging/', {
+      method: 'POST',
+      body: JSON.stringify({
+        project_id: projectId
+      })
+    });
+  }
+
+  async startBrokenAuthenticationAnalysis(projectId: number): Promise<StartAnalysisResponse> {
+    return this.request('/api/analysis/broken-authentication/', {
+      method: 'POST',
+      body: JSON.stringify({
+        project_id: projectId
+      })
+    });
+  }
+
+  async startIdorAnalysis(projectId: number): Promise<StartAnalysisResponse> {
+    return this.request('/api/analysis/idor/', {
+      method: 'POST',
+      body: JSON.stringify({
+        project_id: projectId
+      })
+    });
+  }
+
   async getAnalysis(analysisId: number): Promise<AnalysisResult> {
     return this.request(`/api/analysis/${analysisId}/`);
   }
 
   async getProjectAnalyses(projectId: number): Promise<ProjectAnalysesResponse> {
     return this.request(`/api/projects/${projectId}/analyses/`);
+  }
+
+  // Dashboard methods
+  async getDashboardStats(): Promise<{
+    total_projects: number;
+    active_scans: number;
+    critical_issues: number;
+    resolved_issues: number;
+    total_issues: number;
+    high_issues: number;
+    medium_issues: number;
+    low_issues: number;
+    changes: Record<string, { value: number; period: string; type: string }>;
+  }> {
+    return this.request('/api/dashboard/stats/');
+  }
+
+  async getSecurityScore(): Promise<{
+    overall_score: number;
+    critical_issues_score: number;
+    code_coverage: number;
+    last_updated: string;
+  }> {
+    return this.request('/api/dashboard/security-score/');
+  }
+
+  async getRecentScans(limit: number = 5): Promise<{
+    scans: Array<{
+      id: number;
+      project_id: number;
+      project_name: string;
+      status: string;
+      total_issues: number;
+      critical_issues: number;
+      started_at: string;
+      completed_at?: string;
+      analysis_type: string;
+      duration_seconds?: number;
+    }>;
+  }> {
+    return this.request(`/api/dashboard/recent-scans/?limit=${limit}`);
+  }
+
+  // Logs methods
+  async getLogs(params?: {
+    page?: number;
+    page_size?: number;
+    level?: string;
+    project_id?: number;
+    search?: string;
+    start_date?: string;
+    end_date?: string;
+  }): Promise<{
+    count: number;
+    next: string | null;
+    previous: string | null;
+    results: Array<{
+      id: number;
+      timestamp: string;
+      level: string;
+      project_id?: number;
+      project_name?: string;
+      message: string;
+      analysis_id?: number;
+      vulnerability_id?: number;
+      metadata: Record<string, any>;
+    }>;
+  }> {
+    const queryParams = new URLSearchParams();
+    if (params) {
+      Object.entries(params).forEach(([key, value]) => {
+        if (value !== undefined && value !== null) {
+          queryParams.append(key, value.toString());
+        }
+      });
+    }
+    const query = queryParams.toString();
+    return this.request(`/api/logs/${query ? `?${query}` : ''}`);
+  }
+
+  async exportLogs(params?: {
+    format?: string;
+    level?: string;
+    start_date?: string;
+    end_date?: string;
+  }): Promise<Blob> {
+    const queryParams = new URLSearchParams();
+    if (params) {
+      Object.entries(params).forEach(([key, value]) => {
+        if (value !== undefined && value !== null) {
+          queryParams.append(key, value.toString());
+        }
+      });
+    }
+    const query = queryParams.toString();
+    const url = `${this.baseURL}/api/logs/export/${query ? `?${query}` : ''}`;
+    const csrfToken = await this.getCsrfToken();
+    const response = await fetch(url, {
+      credentials: 'include',
+      headers: {
+        'X-CSRFToken': csrfToken,
+      },
+    });
+    if (!response.ok) {
+      throw new Error('Failed to export logs');
+    }
+    return response.blob();
+  }
+
+  // Vulnerabilities/Reports methods
+  async getAllVulnerabilities(params?: {
+    severity?: string;
+    status?: string;
+    project_id?: number;
+    vulnerability_type?: string;
+    search?: string;
+    page?: number;
+    page_size?: number;
+    ordering?: string;
+  }): Promise<{
+    count: number;
+    next: string | null;
+    previous: string | null;
+    results: Array<Vulnerability & {
+      vulnerability_id: string;
+      project_name: string;
+    }>;
+  }> {
+    const queryParams = new URLSearchParams();
+    if (params) {
+      Object.entries(params).forEach(([key, value]) => {
+        if (value !== undefined && value !== null) {
+          queryParams.append(key, value.toString());
+        }
+      });
+    }
+    const query = queryParams.toString();
+    return this.request(`/api/vulnerabilities/${query ? `?${query}` : ''}`);
+  }
+
+  async exportVulnerabilities(params?: {
+    format?: string;
+    severity?: string;
+    status?: string;
+    project_id?: number;
+  }): Promise<Blob> {
+    const queryParams = new URLSearchParams();
+    if (params) {
+      Object.entries(params).forEach(([key, value]) => {
+        if (value !== undefined && value !== null) {
+          queryParams.append(key, value.toString());
+        }
+      });
+    }
+    const query = queryParams.toString();
+    const url = `${this.baseURL}/api/vulnerabilities/export/${query ? `?${query}` : ''}`;
+    const csrfToken = await this.getCsrfToken();
+    const response = await fetch(url, {
+      credentials: 'include',
+      headers: {
+        'X-CSRFToken': csrfToken,
+      },
+    });
+    if (!response.ok) {
+      throw new Error('Failed to export vulnerabilities');
+    }
+    return response.blob();
+  }
+
+  async updateVulnerabilityStatus(vulnerabilityId: number, status: string): Promise<Vulnerability> {
+    return this.request(`/api/vulnerabilities/${vulnerabilityId}/`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    });
+  }
+
+  // Notifications methods
+  async getNotifications(params?: {
+    unread_only?: boolean;
+    type?: string;
+    page?: number;
+    page_size?: number;
+  }): Promise<{
+    count: number;
+    unread_count: number;
+    next: string | null;
+    previous: string | null;
+    results: Array<{
+      id: number;
+      type: string;
+      title: string;
+      message: string;
+      project_id?: number;
+      project_name?: string;
+      vulnerability_id?: number;
+      analysis_id?: number;
+      read: boolean;
+      created_at: string;
+      read_at?: string;
+    }>;
+  }> {
+    const queryParams = new URLSearchParams();
+    if (params) {
+      Object.entries(params).forEach(([key, value]) => {
+        if (value !== undefined && value !== null) {
+          queryParams.append(key, value.toString());
+        }
+      });
+    }
+    const query = queryParams.toString();
+    return this.request(`/api/notifications/${query ? `?${query}` : ''}`);
+  }
+
+  async markNotificationAsRead(notificationId: number): Promise<{
+    id: number;
+    read: boolean;
+    read_at: string;
+  }> {
+    return this.request(`/api/notifications/${notificationId}/read/`, {
+      method: 'PATCH',
+    });
+  }
+
+  async markAllNotificationsAsRead(): Promise<{
+    message: string;
+    updated_count: number;
+  }> {
+    return this.request('/api/notifications/mark-all-read/', {
+      method: 'POST',
+    });
+  }
+
+  async deleteNotification(notificationId: number): Promise<{
+    message: string;
+  }> {
+    return this.request(`/api/notifications/${notificationId}/`, {
+      method: 'DELETE',
+    });
+  }
+
+  async deleteAllNotifications(): Promise<{
+    message: string;
+    deleted_count: number;
+  }> {
+    return this.request('/api/notifications/delete-all/', {
+      method: 'DELETE',
+    });
+  }
+
+  // Analysis export
+  async exportAnalysis(analysisId: number, format: string = 'pdf'): Promise<Blob> {
+    const url = `${this.baseURL}/api/analysis/${analysisId}/export/?format=${format}`;
+    const csrfToken = await this.getCsrfToken();
+    const response = await fetch(url, {
+      credentials: 'include',
+      headers: {
+        'X-CSRFToken': csrfToken,
+      },
+    });
+    if (!response.ok) {
+      throw new Error('Failed to export analysis');
+    }
+    return response.blob();
   }
 
   // Clear CSRF token (useful after logout)
