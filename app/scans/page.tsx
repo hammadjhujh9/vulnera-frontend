@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -36,13 +36,18 @@ export default function ScansPage() {
   const { user } = useAuth();
   const { toast } = useToast();
   
-  const githubService = user ? new GitHubService() : null;
+  // Memoize githubService to prevent recreation on every render
+  const githubService = useMemo(() => {
+    return user ? new GitHubService() : null;
+  }, [user]);
 
-  // Check GitHub status on component mount
+  // Check GitHub status on component mount (only once)
   useEffect(() => {
     if (user && githubService && !githubConnected) {
       checkGitHubStatus();
     }
+    // Only run when user or githubService changes, not when githubConnected changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, githubService]);
 
   const checkGitHubStatus = async () => {

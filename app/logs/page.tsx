@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -41,35 +41,45 @@ export default function LogsPage() {
 
   const { user } = useAuth();
   const { toast } = useToast();
-  const githubService = user ? new GitHubService() : null;
   const { executeRequest, isRequestLoading } = useRequestManager();
   const isInitialMount = useRef(true);
+  
+  // Memoize githubService to prevent recreation on every render
+  const githubService = useMemo(() => {
+    return user ? new GitHubService() : null;
+  }, [user]);
 
   const loadLogs = useCallback(async (search?: string) => {
     if (!githubService) return;
+
+    const params: any = {
+      page,
+      page_size: 50,
+    };
+
+    if (levelFilter !== "all") {
+      params.level = levelFilter;
+    }
+
+    // Use provided search or current searchQuery state
+    const searchValue = search !== undefined ? search : searchQuery;
+    if (searchValue) {
+      params.search = searchValue;
+    }
+
+    // Create a unique request key based on parameters to prevent duplicate requests
+    const requestKey = `logs-${JSON.stringify(params)}`;
     
     // Prevent duplicate requests
-    if (isRequestLoading('logs')) return;
+    if (isRequestLoading(requestKey)) {
+      return;
+    }
 
     try {
       setLoading(true);
-      const params: any = {
-        page,
-        page_size: 50,
-      };
-
-      if (levelFilter !== "all") {
-        params.level = levelFilter;
-      }
-
-      // Use provided search or current searchQuery state
-      const searchValue = search !== undefined ? search : searchQuery;
-      if (searchValue) {
-        params.search = searchValue;
-      }
-
+      
       const data = await executeRequest(
-        'logs',
+        requestKey,
         () => githubService.getLogs(params),
         { preventDuplicate: true }
       );
@@ -112,8 +122,9 @@ export default function LogsPage() {
       }
       loadLogs();
     }
+    // Only run when user, page, or levelFilter changes, not when githubService changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, githubService, page, levelFilter]);
+  }, [user, page, levelFilter]);
 
   // Handle search query changes with debouncing (separate effect)
   useEffect(() => {

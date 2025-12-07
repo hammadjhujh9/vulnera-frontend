@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Button } from "@/components/ui/button";
@@ -58,8 +58,12 @@ export default function DashboardPage() {
   
   const { user } = useAuth();
   const { toast } = useToast();
-  const githubService = user ? new GitHubService() : null;
   const { executeRequest, isRequestLoading } = useRequestManager();
+  
+  // Memoize githubService to prevent recreation on every render
+  const githubService = useMemo(() => {
+    return user ? new GitHubService() : null;
+  }, [user]);
 
   const loadDashboardData = useCallback(async () => {
     if (!githubService) return;
@@ -105,8 +109,9 @@ export default function DashboardPage() {
     if (user && githubService) {
       loadDashboardData();
     }
+    // Only run when user changes, not when githubService or loadDashboardData changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, githubService]);
+  }, [user]);
 
   const formatTimeAgo = (dateString: string) => {
     const date = new Date(dateString);

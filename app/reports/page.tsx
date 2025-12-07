@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import {
   Table,
   TableBody,
@@ -22,6 +22,7 @@ import { AlertCircle, AlertTriangle, Info, Download, RefreshCw } from "lucide-re
 import { GitHubService, Vulnerability } from "@/lib/github-service";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
+import { useRequestManager } from "@/hooks/use-request-manager";
 
 interface ExtendedVulnerability extends Vulnerability {
   vulnerability_id: string;
@@ -40,37 +41,59 @@ export default function ReportsPage() {
 
   const { user } = useAuth();
   const { toast } = useToast();
-  const githubService = user ? new GitHubService() : null;
+  const { executeRequest, isRequestLoading } = useRequestManager();
+  
+  // Memoize githubService to prevent recreation on every render
+  const githubService = useMemo(() => {
+    return user ? new GitHubService() : null;
+  }, [user]);
 
-  const loadVulnerabilities = useCallback(async () => {
+  const loadVulnerabilities = useCallback(async (targetPage?: number) => {
     if (!githubService) return;
+
+    const params: any = {
+      page: targetPage !== undefined ? targetPage : page,
+      page_size: 50,
+      ordering: '-created_at',
+    };
+
+    if (severityFilter !== "all") {
+      params.severity = severityFilter;
+    }
+
+    if (statusFilter !== "all") {
+      params.status = statusFilter;
+    }
+
+    if (searchQuery) {
+      params.search = searchQuery;
+    }
+
+    // Create a unique request key based on parameters to prevent duplicate requests
+    const requestKey = `vulnerabilities-${JSON.stringify(params)}`;
+    
+    // Prevent duplicate requests
+    if (isRequestLoading(requestKey)) {
+      return;
+    }
 
     try {
       setLoading(true);
-      const params: any = {
-        page,
-        page_size: 50,
-        ordering: '-created_at',
-      };
-
-      if (severityFilter !== "all") {
-        params.severity = severityFilter;
-      }
-
-      if (statusFilter !== "all") {
-        params.status = statusFilter;
-      }
-
-      if (searchQuery) {
-        params.search = searchQuery;
-      }
-
-      const data = await githubService.getAllVulnerabilities(params);
+      
+      const data = await executeRequest(
+        requestKey,
+        () => githubService.getAllVulnerabilities(params),
+        { preventDuplicate: true }
+      );
       
       setVulnerabilities(data.results);
       setHasMore(!!data.next);
       setTotalCount(data.count);
     } catch (error: any) {
+      // Don't show error if request was aborted or cancelled
+      if (error.name === 'AbortError' || error.message?.includes('aborted')) {
+        return;
+      }
       console.error('Failed to load vulnerabilities:', error);
       toast({
         title: "Failed to Load Vulnerabilities",
@@ -80,18 +103,29 @@ export default function ReportsPage() {
     } finally {
       setLoading(false);
     }
-  }, [githubService, page, severityFilter, statusFilter, searchQuery, toast]);
+  }, [githubService, page, severityFilter, statusFilter, searchQuery, toast, executeRequest, isRequestLoading]);
 
+  // Load only on initial mount
   useEffect(() => {
     if (user && githubService) {
-      loadVulnerabilities();
+      loadVulnerabilities(1);
     }
+    // Only run when user changes, not when githubService or loadVulnerabilities changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, githubService, page, severityFilter, statusFilter, searchQuery]);
+  }, [user]);
 
   const handleSearch = () => {
     setPage(1);
     loadVulnerabilities();
+  };
+
+  const handleRefresh = () => {
+    loadVulnerabilities();
+  };
+
+  const handleFilterChange = () => {
+    setPage(1);
+    // Don't auto-load, user needs to click Search
   };
 
   const handleExport = async () => {
@@ -193,7 +227,7 @@ export default function ReportsPage() {
           <Button
             variant="ghost"
             size="sm"
-            onClick={loadVulnerabilities}
+            onClick={handleRefresh}
             disabled={loading}
             className="flex items-center gap-2"
           >
@@ -213,13 +247,11 @@ export default function ReportsPage() {
           className="max-w-sm"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              handleSearch();
-            }
-          }}
         />
-        <Select value={severityFilter} onValueChange={setSeverityFilter}>
+        <Select value={severityFilter} onValueChange={(value) => {
+          setSeverityFilter(value);
+          handleFilterChange();
+        }}>
           <SelectTrigger className="w-[180px]">
             <SelectValue placeholder="Severity" />
           </SelectTrigger>
@@ -231,7 +263,10 @@ export default function ReportsPage() {
             <SelectItem value="low">Low</SelectItem>
           </SelectContent>
         </Select>
-        <Select value={statusFilter} onValueChange={setStatusFilter}>
+        <Select value={statusFilter} onValueChange={(value) => {
+          setStatusFilter(value);
+          handleFilterChange();
+        }}>
           <SelectTrigger className="w-[180px]">
             <SelectValue placeholder="Status" />
           </SelectTrigger>
@@ -303,7 +338,11 @@ export default function ReportsPage() {
           <div className="p-4 text-center border-t">
             <Button
               variant="outline"
-              onClick={() => setPage(page + 1)}
+              onClick={() => {
+                const nextPage = page + 1;
+                setPage(nextPage);
+                loadVulnerabilities(nextPage);
+              }}
               disabled={loading}
             >
               Load More
